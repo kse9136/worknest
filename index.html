@@ -68,7 +68,24 @@ input[type=date]{padding:8px;font-size:13px;}
 .bar{width:70%;background:var(--accent);border-radius:6px 6px 0 0;min-height:3px;transition:height .2s;}
 .bar-lbl{font-size:10px;color:var(--muted);}
 .retro textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px;min-height:72px;resize:vertical;font-family:inherit;}
-@media(max-width:520px){ h1{font-size:18px} .tab{padding:7px 11px;font-size:13px} .gsearch{width:110px} }
+.calgrid-head{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:4px;margin-bottom:4px;}
+.calhead{text-align:center;font-size:12px;color:var(--muted);font-weight:600;padding:4px 0;}
+.calhead.sun{color:var(--pri1);}
+.calhead.sat{color:#2563eb;}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;}
+.calcell{border:1px solid var(--line);border-radius:8px;min-height:84px;padding:4px;cursor:pointer;background:#fff;display:flex;flex-direction:column;gap:2px;}
+.calcell.other-month{opacity:.4;}
+.calcell.today{border-color:var(--accent);border-width:2px;}
+.caldaynum{font-size:12px;font-weight:600;color:var(--text);}
+.caldaynum.sun{color:var(--pri1);}
+.caldaynum.sat{color:#2563eb;}
+.calholiday{display:block;font-size:9px;color:var(--pri1);font-weight:500;margin-top:1px;}
+.calpills{display:flex;flex-direction:column;gap:2px;overflow:hidden;}
+.calpill{font-size:10px;padding:2px 5px;border-radius:5px;background:var(--accent-soft);color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;display:flex;align-items:center;gap:3px;}
+.calpill.done{opacity:.45;text-decoration:line-through;}
+.calpill-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;}
+.calmore{font-size:10px;color:var(--muted);padding-left:3px;cursor:pointer;}
+@media(max-width:520px){ h1{font-size:18px} .tab{padding:7px 11px;font-size:13px} .gsearch{width:110px} .calcell{min-height:60px;padding:3px} .calpill{font-size:9px;padding:1px 4px} }
 </style>
 </head>
 <body>
@@ -81,6 +98,7 @@ input[type=date]{padding:8px;font-size:13px;}
     <div class="tab active" data-tab="daily">오늘</div>
     <div class="tab" data-tab="weekly">주간</div>
     <div class="tab" data-tab="monthly">월간</div>
+    <div class="tab" data-tab="calendar">달력</div>
     <div class="tab" data-tab="stats">대시보드</div>
     <div class="tab" data-tab="recurring">반복설정</div>
     <div class="tab-extra">
@@ -103,7 +121,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_mXF11f30001p__I2iJDJHQ_tgrwrQEK";
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 /* 업무 대시보드 v2 — 모든 할 일은 '날짜(date)' 하나로 관리.
-   오늘=특정 날짜 / 주간=그 주 롤업 / 월간=그 달 롤업 / 반복=매일·매주·매월 자동생성
+   오늘=특정 날짜 / 주간=그 주 롤업 / 월간=그 달 롤업 / 달력=그 달 월간 달력(그리드) 뷰 / 반복=매일·매주·매월 자동생성
    검색어가 있으면 탭과 무관하게 전체 기간(최초 등록~최신) 데이터에서 찾아 보여줌. */
 
 const USE_CLOUD = !!(SUPABASE_URL && SUPABASE_ANON_KEY);
@@ -130,6 +148,21 @@ let state = { tab:'daily', tasks:[], templates:[], retros:[], anchor:new Date(),
 const WD  = ['일','월','화','수','목','금','토'];
 const PRI = {1:{c:'var(--pri1)',t:'높음'}, 2:{c:'var(--pri2)',t:'보통'}, 3:{c:'var(--pri3)',t:'낮음'}};
 
+// 공휴일 표시용(고정 양력 공휴일 + 설날/추석 등 음력 공휴일은 연도별로 환산된 날짜를 직접 등록)
+const HOLIDAYS_FIXED = {
+  '01-01':'신정', '03-01':'삼일절', '05-05':'어린이날', '06-06':'현충일',
+  '08-15':'광복절', '10-03':'개천절', '10-09':'한글날', '12-25':'크리스마스'
+};
+const HOLIDAYS_LUNAR = {
+  '2025-01-28':'설날','2025-01-29':'설날','2025-01-30':'설날',
+  '2025-10-05':'추석','2025-10-06':'추석','2025-10-07':'추석','2025-10-08':'추석(대체)',
+  '2026-02-16':'설날','2026-02-17':'설날','2026-02-18':'설날',
+  '2026-09-24':'추석','2026-09-25':'추석','2026-09-26':'추석',
+  '2027-02-06':'설날','2027-02-07':'설날','2027-02-08':'설날',
+  '2027-09-14':'추석','2027-09-15':'추석','2027-09-16':'추석'
+};
+function holidayName(dk){ if(HOLIDAYS_LUNAR[dk]) return HOLIDAYS_LUNAR[dk]; return HOLIDAYS_FIXED[dk.slice(5)]||null; }
+
 const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const todayYMD=()=>ymd(new Date());
@@ -153,6 +186,9 @@ function currentRange(){
   if(state.tab==='monthly') return [monthStart(d), monthEnd(d)];
   return [new Date(d), new Date(d)];
 }
+// 달력(그리드) 탭 전용: 월요일이 아니라 '일요일 시작' 전체 주 단위로 화면에 보이는 범위를 계산
+function calGridStart(d){ const x=monthStart(d); x.setDate(x.getDate()-x.getDay()); x.setHours(0,0,0,0); return x; }
+function calGridEnd(d){ const x=monthEnd(d); x.setDate(x.getDate()+(6-x.getDay())); x.setHours(0,0,0,0); return x; }
 
 // 분류 선택박스는 (검색과 별개로) 탭별 화면과 검색결과 화면 양쪽에 공통 적용
 function filterByCategory(arr){
@@ -200,6 +236,11 @@ async function render(){
   if(state.searchQuery.trim()){ v.innerHTML=renderSearchResults(); bindView(); return; }
   if(state.tab==='stats'){ v.innerHTML=renderStats(); bindView(); return; }
   if(state.tab==='recurring'){ v.innerHTML=renderRecurring(); bindView(); return; }
+  if(state.tab==='calendar'){
+    const gs=calGridStart(state.anchor), ge=calGridEnd(state.anchor);
+    await ensureRecurring(gs,ge);
+    v.innerHTML=renderCalendarGrid(); bindView(); return;
+  }
   const [rs,re]=currentRange();
   await ensureRecurring(rs,re);
   if(state.tab==='daily')       v.innerHTML=renderDaily();
@@ -225,10 +266,11 @@ function periodLabel(){
 }
 function navHTML(){
   const d=state.anchor;
-  const picker = state.tab==='monthly'
+  const isMonthView = state.tab==='monthly' || state.tab==='calendar';
+  const picker = isMonthView
     ? `<input type="month" class="jump" id="jump" value="${d.getFullYear()}-${pad(d.getMonth()+1)}" title="월 선택">`
     : `<input type="date" class="jump" id="jump" value="${ymd(d)}" title="날짜 선택">`;
-  const todayLabel = state.tab==='monthly'?'이번달':(state.tab==='weekly'?'이번주':'오늘');
+  const todayLabel = isMonthView?'이번달':(state.tab==='weekly'?'이번주':'오늘');
   return `<div class="periodnav">
     <button class="nav-prev">‹</button>
     <div class="period-center"><span class="period">${periodLabel()}</span>${picker}<button class="nav-today">${todayLabel}</button></div>
@@ -298,7 +340,7 @@ function renderDaily(){
       <input type="date" id="ndate" value="${day}" title="언제 할 일인지">
       <button class="btn" id="addbtn">추가</button>
     </div>
-    <div class="hint">💡 '언제' 날짜를 <b>내일·나중</b>으로 바꾸면 미래 할 일도 여기서 미리 등록돼(주간·월간에 자동 반영). 못 끝낸 일은 항목의 <b>➡️ 내일로</b>로 넘겨.</div>
+    <div class="hint">💡 '언제' 날짜를 <b>내일·나중</b>으로 바꾸면 미래 할 일도 여기서 미리 등록돼(주간·월간·달력에 자동 반영). 못 끝낸 일은 항목의 <b>➡️ 내일로</b>로 넘겨.</div>
     <div class="filters">
       <span>진행 <b>${done}/${arr.length}</b></span>
       <label><input type="checkbox" id="fhide" ${state.hideDone?'checked':''}> 완료 숨기기</label>
@@ -330,6 +372,46 @@ function renderRange(kind,rs,re){
       <label><input type="checkbox" id="fhide" ${state.hideDone?'checked':''}> 완료 숨기기</label>
     </div>
     ${groups}
+  </div>`;
+}
+
+// 달력(그리드) 뷰: 일(日)~토 7칸, 날짜마다 일정 제목을 작은 태그(알약)로 표시
+function renderCalendarGrid(){
+  const d=state.anchor;
+  const gs=calGridStart(d), ge=calGridEnd(d);
+  const days=eachDay(gs,ge);
+  const curMonth=d.getMonth();
+  let arr=state.tasks.filter(t=>t.date>=ymd(gs) && t.date<=ymd(ge));
+  arr=filterByCategory(arr);
+  const byDate={}; arr.forEach(t=>{ (byDate[t.date]=byDate[t.date]||[]).push(t); });
+  const head=WD.map((w,i)=>`<div class="calhead ${i===0?'sun':i===6?'sat':''}">${w}</div>`).join('');
+  const maxShow=4;
+  const cells=days.map(day=>{
+    const dk=ymd(day);
+    const inMonth=day.getMonth()===curMonth;
+    const isToday=dk===todayYMD();
+    const hname=holidayName(dk);
+    const isSun=day.getDay()===0, isSat=day.getDay()===6;
+    const list=(byDate[dk]||[]).slice().sort(sortTasks);
+    const shown=list.slice(0,maxShow);
+    const more=list.length-shown.length;
+    const pills=shown.map(t=>{
+      const p=PRI[t.priority||2];
+      return `<div class="calpill ${t.done?'done':''}" data-id="${t.id}" title="${esc(t.title)}">
+        <span class="calpill-dot" style="background:${p.c}"></span>${esc(t.title)}
+      </div>`;
+    }).join('');
+    const moreHtml = more>0 ? `<div class="calmore" data-date="${dk}">+${more}개 더</div>` : '';
+    return `<div class="calcell ${inMonth?'':'other-month'} ${isToday?'today':''}" data-date="${dk}">
+      <div class="caldaynum ${isSun||hname?'sun':''} ${isSat?'sat':''}">${day.getDate()}${hname?`<span class="calholiday">${esc(hname)}</span>`:''}</div>
+      <div class="calpills">${pills}${moreHtml}</div>
+    </div>`;
+  }).join('');
+  return `<div class="card">
+    ${navHTML()}
+    <div class="calgrid-head">${head}</div>
+    <div class="calgrid">${cells}</div>
+    <div class="hint">💡 날짜 칸이나 일정 알약을 누르면 '오늘' 탭에서 그 날짜로 바로 이동해서 체크·메모수정·삭제까지 할 수 있어.</div>
   </div>`;
 }
 
@@ -390,7 +472,7 @@ function renderRecurring(){
 }
 
 function shiftAnchor(dir){ const d=new Date(state.anchor);
-  if(state.tab==='daily')d.setDate(d.getDate()+dir); else if(state.tab==='weekly')d.setDate(d.getDate()+7*dir); else if(state.tab==='monthly')d.setMonth(d.getMonth()+dir);
+  if(state.tab==='daily')d.setDate(d.getDate()+dir); else if(state.tab==='weekly')d.setDate(d.getDate()+7*dir); else if(state.tab==='monthly'||state.tab==='calendar')d.setMonth(d.getMonth()+dir);
   state.anchor=d; }
 
 async function deleteTemplate(tid){
@@ -411,7 +493,7 @@ function bindView(){
   if(prev) prev.onclick=()=>{ shiftAnchor(-1); render(); };
   if(next) next.onclick=()=>{ shiftAnchor(1);  render(); };
   const jump=id('jump'); if(jump) jump.onchange=()=>{ const v=jump.value; if(!v) return;
-    state.anchor = state.tab==='monthly' ? new Date(Number(v.slice(0,4)), Number(v.slice(5,7))-1, 1) : parseYMD(v); render(); };
+    state.anchor = (state.tab==='monthly'||state.tab==='calendar') ? new Date(Number(v.slice(0,4)), Number(v.slice(5,7))-1, 1) : parseYMD(v); render(); };
   const todayBtn=document.querySelector('.nav-today'); if(todayBtn) todayBtn.onclick=()=>{ state.anchor=new Date(); render(); };
 
   const addbtn=id('addbtn');
@@ -455,6 +537,26 @@ function bindView(){
     const dl=el.querySelector('.act-del'); if(dl) dl.onclick=async()=>{ if(!confirm('삭제할까?'))return;
       try{ await Store.remove('tasks',tid); }catch(e){ alert('삭제 실패: '+e.message); } state.tasks=state.tasks.filter(x=>x.id!==tid); render(); };
     const tpl=el.querySelector('.tpl-del'); if(tpl) tpl.onclick=()=>deleteTemplate(tid);
+  });
+
+  // 달력(그리드) 탭: 날짜 칸이나 일정 알약을 누르면 '오늘' 탭에서 그 날짜로 바로 이동
+  document.querySelectorAll('.calcell').forEach(el=>{
+    el.addEventListener('click', e=>{
+      if(e.target.closest('.calpill') || e.target.closest('.calmore')) return;
+      const dk=el.dataset.date; state.tab='daily'; state.anchor=parseYMD(dk); render();
+    });
+  });
+  document.querySelectorAll('.calpill').forEach(el=>{
+    el.addEventListener('click', e=>{
+      e.stopPropagation();
+      const dk=el.closest('.calcell').dataset.date; state.tab='daily'; state.anchor=parseYMD(dk); render();
+    });
+  });
+  document.querySelectorAll('.calmore').forEach(el=>{
+    el.addEventListener('click', e=>{
+      e.stopPropagation();
+      const dk=el.dataset.date; state.tab='daily'; state.anchor=parseYMD(dk); render();
+    });
   });
 
   const sr=id('saveretro');
